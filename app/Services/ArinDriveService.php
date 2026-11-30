@@ -188,4 +188,94 @@ class ArinDriveService
 
         return true;
     }
+
+    public function uploadGetFileId($file, string $folderPrefix, string $filename, ?string $referenceId = null): string
+    {
+        /*
+    |--------------------------------------------------------------------------
+    | CARI FOLDER DARI MASTER ARINDRIVE
+    |--------------------------------------------------------------------------
+    */
+
+        $folder = ModelDriveFolder::where('folder_prefix', $folderPrefix)->where('folder_status', 1)->first();
+
+        if (!$folder) {
+            throw new \Exception("Folder {$folderPrefix} belum diatur.");
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | VALIDASI GOOGLE DRIVE FOLDER ID
+    |--------------------------------------------------------------------------
+    */
+
+        if (empty($folder->folder_drive_id)) {
+            throw new \Exception("Google Drive Folder ID untuk {$folderPrefix} belum diatur.");
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | VALIDASI FILE
+    |--------------------------------------------------------------------------
+    */
+
+        if (!$file || !$file->isValid()) {
+            throw new \Exception('File PDF tidak valid atau gagal diunggah.');
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | UPLOAD KE ARINDRIVE
+    |--------------------------------------------------------------------------
+    */
+
+        $handle = fopen($file->getRealPath(), 'r');
+
+        if ($handle === false) {
+            throw new \Exception('File PDF tidak dapat dibaca.');
+        }
+
+        try {
+            $response = Http::withToken(env('ARINDRIVE_TOKEN'))
+                ->timeout(300)
+                ->attach('file', $handle, $filename)
+                ->post(rtrim(env('ARINDRIVE_URL'), '/') . '/api/upload-drive', [
+                    'folder_id' => $folder->folder_drive_id,
+                    'filename' => $filename,
+                    'source_app' => 'saplarin',
+                    'folder' => $folderPrefix,
+                    'reference_id' => $referenceId,
+                ]);
+        } finally {
+            if (is_resource($handle)) {
+                fclose($handle);
+            }
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | VALIDASI RESPONSE ARINDRIVE
+    |--------------------------------------------------------------------------
+    */
+
+        $result = $response->json();
+
+        if (!$response->successful() || !($result['success'] ?? false)) {
+            throw new \Exception($result['message'] ?? $response->body());
+        }
+
+        /*
+    |--------------------------------------------------------------------------
+    | AMBIL GOOGLE DRIVE FILE ID
+    |--------------------------------------------------------------------------
+    */
+
+        $googleFileId = $result['data']['google_file_id'] ?? null;
+
+        if (empty($googleFileId)) {
+            throw new \Exception('Upload berhasil, tetapi Google Drive File ID tidak ditemukan pada response ArinDrive.');
+        }
+
+        return (string) $googleFileId;
+    }
 }

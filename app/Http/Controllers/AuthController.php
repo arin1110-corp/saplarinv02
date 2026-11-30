@@ -116,10 +116,12 @@ class AuthController extends Controller
         return $this->redirectByRole($activeRole);
     }
 
+
     public function setRole(Request $request)
     {
         $request->validate([
-            'role' => 'required',
+            'role' => 'required|string',
+            'from' => 'nullable|string|in:perencanaan',
         ]);
 
         $roles = session('roles', []);
@@ -128,16 +130,31 @@ class AuthController extends Controller
             $roles = [$roles];
         }
 
-        if (!in_array($request->role, $roles)) {
-            return back()->with('error', 'Role tidak valid');
+        if (!in_array($request->role, $roles, true)) {
+            return back()->with('error', 'Role tidak valid.');
         }
 
+        // Ubah role aktif secara global
         session([
             'active_role' => $request->role,
         ]);
 
+        // Jika pergantian dilakukan dari Modul Perencanaan
+        if ($request->from === 'perencanaan') {
+
+            if (in_array($request->role, ['Admin Full', 'Operator'], true)) {
+                return redirect()
+                    ->route('perencanaan.dashboard')
+                    ->with('success', 'Role berhasil diubah menjadi ' . $request->role . '.');
+            }
+
+            // Role lain tidak memiliki akses Perencanaan
+            return $this->redirectByRole($request->role);
+    }
+
         return $this->redirectByRole($request->role);
     }
+
 
     private function redirectByRole($role)
     {

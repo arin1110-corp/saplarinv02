@@ -692,3 +692,18 @@ Route::prefix('user')
     Route::put('/permintaan-kak/{uid}', [UserKAKController::class, 'update'])->name('permintaan-kak.update');
     Route::get('/permintaan-kak/{uid}/edit', [UserKAKController::class, 'edit'])->name('permintaan-kak.edit');
     });
+
+
+/*
+        |--------------------------------------------------------------------------
+        | SAPLARIN PERENCANAAN
+        |--------------------------------------------------------------------------
+        */
+
+/*
+|--------------------------------------------------------------------------
+| SAPLARIN PERENCANAAN
+|--------------------------------------------------------------------------
+*/
+
+require __DIR__ . '/modules/perencanaan.php';

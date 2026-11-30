@@ -6,6 +6,8 @@
 
     $isOperator = $activeRole === 'Operator';
 
+    $canPerencanaan = in_array($activeRole, ['Admin Full', 'Operator'], true);
+
     $canBBMKegiatan = in_array($activeRole, ['Pegawai', 'Operator']);
     $canKinerjaPrioritas = $isOperator;
     $canLaporanAktivitas = $isOperator;
@@ -65,6 +67,39 @@
                 </div>
             </button>
         </div>
+
+        @if (in_array($activeRole, ['Admin Full', 'Operator'], true))
+            <a href="{{ route('perencanaan.dashboard') }}"
+                class="mt-3 flex items-center justify-between w-full px-4 py-3 rounded-xl
+        bg-indigo-50 border border-indigo-200 text-indigo-700
+        hover:bg-indigo-100 hover:border-indigo-300 transition group">
+
+                <div class="flex items-center gap-3">
+                    <div
+                        class="w-9 h-9 rounded-lg bg-indigo-600 text-white
+    flex items-center justify-center shadow-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24"
+                            fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                            <path d="M8 2v4M16 2v4M3 10h18" />
+                            <path d="M8 14h3M8 17h7" />
+                        </svg>
+                    </div>
+
+                    <div>
+                        <div class="text-sm font-bold">Perencanaan</div>
+                        <div class="text-[10px] text-indigo-500">
+                            Buka modul perencanaan
+                        </div>
+                    </div>
+                </div>
+
+                <i
+                    class="bi bi-arrow-up-right text-indigo-500 group-hover:translate-x-0.5
+            group-hover:-translate-y-0.5 transition"></i>
+            </a>
+        @endif
 
     </div>
 
@@ -168,21 +203,21 @@
             </a>
         @endif
 
-            {{-- PENERIMAAN PAD --}}
+        {{-- PENERIMAAN PAD --}}
 
-            @if ($canPAD)
-                <a href="{{ route('user.pad.index') }}"
-                    class="flex items-center gap-3 px-4 py-3 rounded-2xl font-medium transition
+        @if ($canPAD)
+            <a href="{{ route('user.pad.index') }}"
+                class="flex items-center gap-3 px-4 py-3 rounded-2xl font-medium transition
     {{ request()->routeIs('user.pad*')
         ? 'bg-blue-50 text-blue-700'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
 
-                    <span>📈</span>
+                <span>📈</span>
 
-                    <span>Realisasi Penerimaan</span>
+                <span>Realisasi Penerimaan</span>
 
-                </a>
-            @endif
+            </a>
+        @endif
         @if ($canInputSPJ)
             <a href="{{ route('user.spj.index') }}"
                 class="flex items-center gap-3 px-4 py-3 rounded-2xl font-medium transition
@@ -219,14 +254,14 @@
         @endif
 
         @if ($canPermintaanKAK)
-        <a href="{{ route('user.permintaan-kak.index') }}"
-            class="flex items-center gap-3 px-4 py-3 rounded-2xl font-medium transition
+            <a href="{{ route('user.permintaan-kak.index') }}"
+                class="flex items-center gap-3 px-4 py-3 rounded-2xl font-medium transition
             {{ request()->routeIs('user.permintaan-kak*')
                 ? 'bg-blue-50 text-blue-700'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-            <span>📄</span>
-            <span>Permintaan KAK</span>
-        </a>
+                <span>📄</span>
+                <span>Permintaan KAK</span>
+            </a>
         @endif
 
         <a href="javascript:void(0)"

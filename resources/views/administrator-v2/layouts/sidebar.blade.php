@@ -759,25 +759,51 @@
     </div>
 
     {{-- Footer --}}
-    <div class="border-t border-slate-200 dark:border-slate-800 p-5">
 
+    {{-- Footer --}}
+    <div class="border-t border-slate-200 dark:border-slate-800 p-4 space-y-3">
+
+        {{-- Menuju SAPLARIN Perencanaan --}}
+        <a href="{{ route('perencanaan.dashboard') }}"
+            class="group w-full flex items-center gap-3 rounded-xl border border-blue-100 dark:border-blue-900
+               bg-blue-50 dark:bg-blue-950/40 px-4 py-3
+               text-blue-700 dark:text-blue-300
+               hover:bg-blue-100 dark:hover:bg-blue-900/50
+               hover:border-blue-200 transition">
+
+            <div
+                class="w-10 h-10 shrink-0 rounded-lg bg-blue-600 text-white
+                    flex items-center justify-center shadow-sm">
+                <i class="bi bi-bar-chart-line-fill text-lg"></i>
+            </div>
+
+            <div class="flex-1 min-w-0 text-left">
+                <div class="text-sm font-semibold">
+                    Modul Perencanaan
+                </div>
+                <div class="text-xs text-blue-500 dark:text-blue-400">
+                    SAPLARIN Perencanaan
+                </div>
+            </div>
+
+            <i
+                class="bi bi-arrow-up-right text-blue-500
+                  group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition"></i>
+        </a>
+
+        {{-- Logout --}}
         <form method="POST" action="{{ route('logout') }}">
-
             @csrf
 
             <button type="submit"
-                class="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition">
+                class="w-full flex items-center gap-3 rounded-xl px-4 py-3
+                   text-red-600 hover:bg-red-50
+                   dark:hover:bg-red-900/20 transition">
 
                 <i class="bi bi-box-arrow-right"></i>
 
-                <span>
-
-                    Logout
-
-                </span>
-
+                <span>Logout</span>
             </button>
-
         </form>
 
     </div>
