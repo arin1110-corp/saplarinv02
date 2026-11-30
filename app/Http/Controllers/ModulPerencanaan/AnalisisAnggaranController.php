@@ -8,9 +8,139 @@ use Illuminate\Support\Facades\DB;
 
 class AnalisisAnggaranController extends Controller
 {
+    /**
+     * Daftar unit kerja.
+     */
     private function daftarUnitKerja(): array
     {
         return ['Dinas Kebudayaan', 'UPTD Museum Bali', 'UPTD Monumen Perjuangan Rakyat Bali', 'UPTD Taman Budaya'];
+    }
+
+    /**
+     * Klasifikasi berdasarkan kode rekening SIPD.
+     */
+    private function klasifikasiBelanja($kode, $uraian): string
+    {
+        $kode = trim((string) $kode);
+        $text = mb_strtolower((string) $uraian);
+
+        /*
+        |--------------------------------------------------------------------------
+        | BELANJA OPERASI
+        |--------------------------------------------------------------------------
+        */
+
+        if (str_starts_with($kode, '5.1.01')) {
+            return 'Belanja Pegawai (Gaji dan Tunjangan)';
+        }
+
+        if (str_starts_with($kode, '5.1.02')) {
+            if (preg_match('/perjalanan dinas/', $text)) {
+                return 'Belanja Perjalanan Dinas';
+            }
+
+            if (preg_match('/makanan dan minuman|konsumsi/', $text)) {
+                return 'Belanja Makanan dan Minuman';
+            }
+
+            if (preg_match('/rapat|meeting|pertemuan/', $text)) {
+                return 'Belanja Rapat';
+            }
+
+            if (preg_match('/bahan bakar|bbm|pelumas/', $text)) {
+                return 'Belanja BBM';
+            }
+
+            if (preg_match('/alat tulis kantor|atk|bahan cetak|kertas/', $text)) {
+                return 'Belanja ATK dan Bahan Cetak';
+            }
+
+            if (preg_match('/pemeliharaan|perawatan/', $text)) {
+                return 'Belanja Pemeliharaan';
+            }
+
+            if (preg_match('/sewa/', $text)) {
+                return 'Belanja Sewa';
+            }
+
+            if (preg_match('/honorarium|honor/', $text)) {
+                return 'Belanja Honorarium';
+            }
+
+            if (preg_match('/jasa/', $text)) {
+                return 'Belanja Jasa';
+            }
+
+            return 'Belanja Barang dan Jasa Lainnya';
+        }
+
+        if (str_starts_with($kode, '5.1.03')) {
+            return 'Belanja Bunga';
+        }
+
+        if (str_starts_with($kode, '5.1.04')) {
+            return 'Belanja Subsidi';
+        }
+
+        if (str_starts_with($kode, '5.1.05')) {
+            return 'Belanja Hibah';
+        }
+
+        if (str_starts_with($kode, '5.1.06')) {
+            return 'Belanja Bantuan Sosial';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | BELANJA MODAL
+        |--------------------------------------------------------------------------
+        */
+
+        if (str_starts_with($kode, '5.2.01')) {
+            return 'Belanja Modal Tanah';
+        }
+
+        if (str_starts_with($kode, '5.2.02')) {
+            return 'Belanja Modal Peralatan dan Mesin';
+        }
+
+        if (str_starts_with($kode, '5.2.03')) {
+            return 'Belanja Modal Gedung dan Bangunan';
+        }
+
+        if (str_starts_with($kode, '5.2.04')) {
+            return 'Belanja Modal Jalan, Jaringan dan Irigasi';
+        }
+
+        if (str_starts_with($kode, '5.2.05')) {
+            return 'Belanja Modal Aset Tetap Lainnya';
+        }
+
+        if (str_starts_with($kode, '5.2.06')) {
+            return 'Belanja Modal Aset Lainnya';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | BELANJA TIDAK TERDUGA
+        |--------------------------------------------------------------------------
+        */
+
+        if (str_starts_with($kode, '5.3')) {
+            return 'Belanja Tidak Terduga';
+        }
+
+        /*
+        |--------------------------------------------------------------------------
+        | BELANJA TRANSFER
+        |--------------------------------------------------------------------------
+        */
+
+        if (str_starts_with($kode, '5.4')) {
+            return 'Belanja Transfer';
+        }
+
+        return 'Rekening Belum Terklasifikasi';
     }
 
     public function index(Request $request)
@@ -19,17 +149,16 @@ class AnalisisAnggaranController extends Controller
 
         $unitKerja = $this->daftarUnitKerja();
 
-        // Default halaman: Dinas Kebudayaan.
-        // Nilai kosong berarti semua unit kerja.
+        // Default: Semua Unit Kerja.
         $unitFilter = $request->input('unit_kerja', '');
 
         if ($unitFilter !== '' && !in_array($unitFilter, $unitKerja, true)) {
-            $unitFilter = 'Dinas Kebudayaan';
+            $unitFilter = '';
         }
 
         /*
         |--------------------------------------------------------------------------
-        | AMBIL VERSI RKA TERVERIFIKASI TERAKHIR
+        | AMBIL RKA TERVERIFIKASI VERSI TERAKHIR
         |--------------------------------------------------------------------------
         */
 
@@ -62,7 +191,7 @@ class AnalisisAnggaranController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | AMBIL DETAIL RKA
+        | AMBIL DETAIL REKENING
         |--------------------------------------------------------------------------
         */
 
@@ -72,58 +201,6 @@ class AnalisisAnggaranController extends Controller
             ->whereIn('saplarin_perencanaan_rka_detail_rka_id', $rkaIds ?: [0])
             ->get()
             ->groupBy('saplarin_perencanaan_rka_detail_rka_id');
-
-        /*
-        |--------------------------------------------------------------------------
-        | KLASIFIKASI PORSI BELANJA
-        |--------------------------------------------------------------------------
-        */
-
-        $klasifikasi = function ($uraian) {
-            $text = mb_strtolower((string) $uraian);
-
-            if (preg_match('/bbm|bahan bakar|pelumas/', $text)) {
-                return 'Belanja BBM';
-            }
-
-            if (preg_match('/rapat|paket meeting|pertemuan/', $text)) {
-                return 'Belanja Rapat';
-            }
-
-            if (preg_match('/perjalanan dinas/', $text)) {
-                return 'Belanja Perjalanan Dinas';
-            }
-
-            if (preg_match('/alat tulis kantor|atk|bahan cetak|kertas|alat\/bahan/', $text)) {
-                return 'Belanja ATK dan Bahan Cetak';
-            }
-
-            if (preg_match('/pemeliharaan|perawatan/', $text)) {
-                return 'Belanja Pemeliharaan';
-            }
-
-            if (preg_match('/honorarium|honor/', $text)) {
-                return 'Belanja Honorarium';
-            }
-
-            if (preg_match('/sewa/', $text)) {
-                return 'Belanja Sewa';
-            }
-
-            if (preg_match('/makanan dan minuman/', $text)) {
-                return 'Belanja Makanan dan Minuman';
-            }
-
-            if (preg_match('/jasa/', $text)) {
-                return 'Belanja Jasa';
-            }
-
-            if (preg_match('/modal/', $text)) {
-                return 'Belanja Modal';
-            }
-
-            return 'Lainnya';
-        };
 
         /*
         |--------------------------------------------------------------------------
@@ -138,7 +215,9 @@ class AnalisisAnggaranController extends Controller
         foreach ($rka as $dokumen) {
             $baris = collect($details->get($dokumen->id, []));
 
-            // Ambil baris rekening, bukan baris komponen.
+            /*
+             * Ambil rekening, bukan komponen.
+             */
             $rekening = $baris
                 ->filter(function ($item) {
                     $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
@@ -149,13 +228,18 @@ class AnalisisAnggaranController extends Controller
                 })
                 ->values();
 
-            // Ambil rekening paling bawah (leaf).
+            /*
+             * Ambil rekening paling bawah (leaf).
+             * Menghindari subtotal induk dihitung kembali.
+             */
             $kodeRekening = $rekening->pluck('saplarin_perencanaan_rka_detail_kode_rekening')->all();
 
             $rekeningAkhir = $rekening->filter(function ($item) use ($kodeRekening) {
                 $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
 
                 foreach ($kodeRekening as $kodeLain) {
+                    $kodeLain = trim((string) $kodeLain);
+
                     if ($kodeLain !== $kode && str_starts_with($kodeLain, $kode . '.')) {
                         return false;
                     }
@@ -175,23 +259,25 @@ class AnalisisAnggaranController extends Controller
                     continue;
                 }
 
-                $namaKategori = $klasifikasi($uraian);
+                $namaKategori = $this->klasifikasiBelanja($kode, $uraian);
 
-                $subId = $dokumen->sub_kegiatan_id;
                 $namaUnit = $dokumen->unit_kerja;
+                $subId = $dokumen->sub_kegiatan_id;
 
                 $namaSub = $dokumen->sub_kegiatan_nama ?? 'Subkegiatan tidak ditemukan';
 
                 $kodeSub = $dokumen->sub_kegiatan_kode ?? '-';
 
-                // Kunci subkegiatan menyertakan unit kerja.
+                // Identitas subkegiatan menyertakan unit kerja.
                 $keySub = $namaUnit . '|' . $subId;
 
                 $totalAnggaran += $jumlah;
 
                 /*
-                 * DATA PER PORSI BELANJA
-                 */
+                |--------------------------------------------------------------------------
+                | DATA PER PORSI BELANJA
+                |--------------------------------------------------------------------------
+                */
 
                 if (!isset($kategori[$namaKategori])) {
                     $kategori[$namaKategori] = [
@@ -229,8 +315,10 @@ class AnalisisAnggaranController extends Controller
                 $kategori[$namaKategori]['sub_kegiatan'][$keySub]['rekening'][$keyRekening]['total'] += $jumlah;
 
                 /*
-                 * DATA PER SUBKEGIATAN
-                 */
+                |--------------------------------------------------------------------------
+                | DATA PER SUBKEGIATAN
+                |--------------------------------------------------------------------------
+                */
 
                 if (!isset($subKegiatan[$keySub])) {
                     $subKegiatan[$keySub] = [
