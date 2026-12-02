@@ -8,153 +8,62 @@ use Illuminate\Support\Facades\DB;
 
 class AnalisisAnggaranController extends Controller
 {
-    /**
-     * Daftar unit kerja.
-     */
-    private function daftarUnitKerja(): array
+    private function unitKerja(): array
     {
         return ['Dinas Kebudayaan', 'UPTD Museum Bali', 'UPTD Monumen Perjuangan Rakyat Bali', 'UPTD Taman Budaya'];
     }
 
-    /**
-     * Klasifikasi berdasarkan kode rekening SIPD.
-     */
-    private function klasifikasiBelanja($kode, $uraian): string
+    private function klasifikasi(string $uraian): string
     {
-        $kode = trim((string) $kode);
-        $text = mb_strtolower((string) $uraian);
+        $text = mb_strtolower($uraian);
 
-        /*
-        |--------------------------------------------------------------------------
-        | BELANJA OPERASI
-        |--------------------------------------------------------------------------
-        */
-
-        if (str_starts_with($kode, '5.1.01')) {
-            return 'Belanja Pegawai (Gaji dan Tunjangan)';
+        if (preg_match('/bbm|bahan bakar|pelumas/', $text)) {
+            return 'Belanja BBM';
         }
 
-        if (str_starts_with($kode, '5.1.02')) {
-            if (preg_match('/perjalanan dinas/', $text)) {
-                return 'Belanja Perjalanan Dinas';
-            }
-
-            if (preg_match('/makanan dan minuman|konsumsi/', $text)) {
-                return 'Belanja Makanan dan Minuman';
-            }
-
-            if (preg_match('/rapat|meeting|pertemuan/', $text)) {
-                return 'Belanja Rapat';
-            }
-
-            if (preg_match('/bahan bakar|bbm|pelumas/', $text)) {
-                return 'Belanja BBM';
-            }
-
-            if (preg_match('/alat tulis kantor|atk|bahan cetak|kertas/', $text)) {
-                return 'Belanja ATK dan Bahan Cetak';
-            }
-
-            if (preg_match('/pemeliharaan|perawatan/', $text)) {
-                return 'Belanja Pemeliharaan';
-            }
-
-            if (preg_match('/sewa/', $text)) {
-                return 'Belanja Sewa';
-            }
-
-            if (preg_match('/honorarium|honor/', $text)) {
-                return 'Belanja Honorarium';
-            }
-
-            if (preg_match('/jasa/', $text)) {
-                return 'Belanja Jasa';
-            }
-
-            return 'Belanja Barang dan Jasa Lainnya';
+        if (preg_match('/rapat|paket meeting|pertemuan/', $text)) {
+            return 'Belanja Rapat';
         }
 
-        if (str_starts_with($kode, '5.1.03')) {
-            return 'Belanja Bunga';
+        if (preg_match('/perjalanan dinas/', $text)) {
+            return 'Belanja Perjalanan Dinas';
         }
 
-        if (str_starts_with($kode, '5.1.04')) {
-            return 'Belanja Subsidi';
+        if (preg_match('/alat tulis kantor|atk|bahan cetak|kertas|alat\/bahan/', $text)) {
+            return 'Belanja ATK dan Bahan Cetak';
         }
 
-        if (str_starts_with($kode, '5.1.05')) {
-            return 'Belanja Hibah';
+        if (preg_match('/pemeliharaan|perawatan/', $text)) {
+            return 'Belanja Pemeliharaan';
         }
 
-        if (str_starts_with($kode, '5.1.06')) {
-            return 'Belanja Bantuan Sosial';
+        if (preg_match('/honorarium|honor/', $text)) {
+            return 'Belanja Honorarium';
         }
 
-        /*
-        |--------------------------------------------------------------------------
-        | BELANJA MODAL
-        |--------------------------------------------------------------------------
-        */
-
-        if (str_starts_with($kode, '5.2.01')) {
-            return 'Belanja Modal Tanah';
+        if (preg_match('/sewa/', $text)) {
+            return 'Belanja Sewa';
         }
 
-        if (str_starts_with($kode, '5.2.02')) {
-            return 'Belanja Modal Peralatan dan Mesin';
+        if (preg_match('/makanan dan minuman/', $text)) {
+            return 'Belanja Makanan dan Minuman';
         }
 
-        if (str_starts_with($kode, '5.2.03')) {
-            return 'Belanja Modal Gedung dan Bangunan';
+        if (preg_match('/jasa/', $text)) {
+            return 'Belanja Jasa';
         }
 
-        if (str_starts_with($kode, '5.2.04')) {
-            return 'Belanja Modal Jalan, Jaringan dan Irigasi';
+        if (preg_match('/modal/', $text)) {
+            return 'Belanja Modal';
         }
 
-        if (str_starts_with($kode, '5.2.05')) {
-            return 'Belanja Modal Aset Tetap Lainnya';
-        }
-
-        if (str_starts_with($kode, '5.2.06')) {
-            return 'Belanja Modal Aset Lainnya';
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | BELANJA TIDAK TERDUGA
-        |--------------------------------------------------------------------------
-        */
-
-        if (str_starts_with($kode, '5.3')) {
-            return 'Belanja Tidak Terduga';
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | BELANJA TRANSFER
-        |--------------------------------------------------------------------------
-        */
-
-        if (str_starts_with($kode, '5.4')) {
-            return 'Belanja Transfer';
-        }
-
-        return 'Rekening Belum Terklasifikasi';
+        return 'Lainnya';
     }
 
     public function index(Request $request)
     {
         $tahun = (int) $request->input('tahun', now()->year + 1);
-
-        $unitKerja = $this->daftarUnitKerja();
-
-        // Default: Semua Unit Kerja.
-        $unitFilter = $request->input('unit_kerja', '');
-
-        if ($unitFilter !== '' && !in_array($unitFilter, $unitKerja, true)) {
-            $unitFilter = '';
-        }
+        $unitFilter = $request->input('unit_kerja');
 
         /*
         |--------------------------------------------------------------------------
@@ -173,9 +82,6 @@ class AnalisisAnggaranController extends Controller
             )
             ->where('saplarin_perencanaan_rka_status', 'Terverifikasi')
             ->where('saplarin_perencanaan_rka_tahun_anggaran', $tahun)
-            ->when($unitFilter !== '', function ($query) use ($unitFilter) {
-                $query->where('saplarin_perencanaan_rka_unit_kerja', $unitFilter);
-            })
             ->groupBy('saplarin_perencanaan_rka_unit_kerja', 'saplarin_perencanaan_rka_sub_kegiatan_id', 'saplarin_perencanaan_rka_tahun_anggaran');
 
         $rka = DB::table('saplarin_perencanaan_rka as r')
@@ -184,18 +90,20 @@ class AnalisisAnggaranController extends Controller
             })
             ->leftJoin('saplarin_sub_kegiatan as sk', 'sk.sub_kegiatan_id', '=', 'r.saplarin_perencanaan_rka_sub_kegiatan_id')
             ->where('r.saplarin_perencanaan_rka_status', 'Terverifikasi')
+            ->when($unitFilter, function ($query) use ($unitFilter) {
+                $query->where('r.saplarin_perencanaan_rka_unit_kerja', $unitFilter);
+            })
             ->select(['r.saplarin_perencanaan_rka_id as id', 'r.saplarin_perencanaan_rka_unit_kerja as unit_kerja', 'r.saplarin_perencanaan_rka_sub_kegiatan_id as sub_kegiatan_id', 'r.saplarin_perencanaan_rka_total_anggaran as total_anggaran', 'r.saplarin_perencanaan_rka_versi as versi', 'r.saplarin_perencanaan_rka_urutan_versi as urutan_versi', 'sk.sub_kegiatan_kode', 'sk.sub_kegiatan_nama'])
             ->orderBy('r.saplarin_perencanaan_rka_unit_kerja')
-            ->orderBy('sk.sub_kegiatan_kode')
             ->get();
+
+        $rkaIds = $rka->pluck('id')->all();
 
         /*
         |--------------------------------------------------------------------------
         | AMBIL DETAIL REKENING
         |--------------------------------------------------------------------------
         */
-
-        $rkaIds = $rka->pluck('id')->all();
 
         $details = DB::table('saplarin_perencanaan_rka_detail')
             ->whereIn('saplarin_perencanaan_rka_detail_rka_id', $rkaIds ?: [0])
@@ -204,42 +112,42 @@ class AnalisisAnggaranController extends Controller
 
         /*
         |--------------------------------------------------------------------------
-        | SUSUN DATA ANALISIS
+        | SIAPKAN DATA ANALISIS
         |--------------------------------------------------------------------------
         */
 
-        $kategori = [];
-        $subKegiatan = [];
+        $analisisSubKegiatan = [];
+        $analisisPorsi = [];
+        $analisisKategori = [];
+        $analisisUnit = [];
+
         $totalAnggaran = 0;
+        $jumlahSubKegiatan = 0;
+        $jumlahPorsi = 0;
+
+        $subKegiatanTerhitung = [];
+        $porsiTerhitung = [];
 
         foreach ($rka as $dokumen) {
             $baris = collect($details->get($dokumen->id, []));
 
-            /*
-             * Ambil rekening, bukan komponen.
-             */
+            // Ambil baris rekening, bukan baris komponen.
             $rekening = $baris
                 ->filter(function ($item) {
-                    $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
-
+                $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
                     $jenis = mb_strtolower(trim((string) $item->saplarin_perencanaan_rka_detail_jenis));
 
                     return $jenis !== 'komponen' && preg_match('/^\d+(?:\.\d+)+$/', $kode);
                 })
                 ->values();
 
-            /*
-             * Ambil rekening paling bawah (leaf).
-             * Menghindari subtotal induk dihitung kembali.
-             */
-            $kodeRekening = $rekening->pluck('saplarin_perencanaan_rka_detail_kode_rekening')->all();
+            // Ambil rekening paling bawah agar subtotal induk tidak dihitung ulang.
+            $kodeRekening = $rekening->pluck('saplarin_perencanaan_rka_detail_kode_rekening')->map(fn($kode) => trim((string) $kode))->all();
 
             $rekeningAkhir = $rekening->filter(function ($item) use ($kodeRekening) {
                 $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
 
                 foreach ($kodeRekening as $kodeLain) {
-                    $kodeLain = trim((string) $kodeLain);
-
                     if ($kodeLain !== $kode && str_starts_with($kodeLain, $kode . '.')) {
                         return false;
                     }
@@ -248,177 +156,142 @@ class AnalisisAnggaranController extends Controller
                 return true;
             });
 
+            $subKey = $dokumen->unit_kerja . '|' . $dokumen->sub_kegiatan_id;
+
+            if (!isset($subKegiatanTerhitung[$subKey])) {
+                $subKegiatanTerhitung[$subKey] = true;
+                $jumlahSubKegiatan++;
+            }
+
             foreach ($rekeningAkhir as $item) {
-                $uraian = trim((string) $item->saplarin_perencanaan_rka_detail_uraian);
-
                 $kode = trim((string) $item->saplarin_perencanaan_rka_detail_kode_rekening);
-
+                $uraian = trim((string) $item->saplarin_perencanaan_rka_detail_uraian);
                 $jumlah = (float) ($item->saplarin_perencanaan_rka_detail_jumlah ?? 0);
 
                 if ($jumlah <= 0) {
                     continue;
                 }
 
-                $namaKategori = $this->klasifikasiBelanja($kode, $uraian);
-
-                $namaUnit = $dokumen->unit_kerja;
-                $subId = $dokumen->sub_kegiatan_id;
-
-                $namaSub = $dokumen->sub_kegiatan_nama ?? 'Subkegiatan tidak ditemukan';
-
-                $kodeSub = $dokumen->sub_kegiatan_kode ?? '-';
-
-                // Identitas subkegiatan menyertakan unit kerja.
-                $keySub = $namaUnit . '|' . $subId;
-
+                $kategori = $this->klasifikasi($uraian);
                 $totalAnggaran += $jumlah;
 
-                /*
-                |--------------------------------------------------------------------------
-                | DATA PER PORSI BELANJA
-                |--------------------------------------------------------------------------
-                */
+                // Rekap jumlah porsi berdasarkan kode rekening lengkap.
+                if (!isset($porsiTerhitung[$kode])) {
+                    $porsiTerhitung[$kode] = true;
+                    $jumlahPorsi++;
+                }
 
-                if (!isset($kategori[$namaKategori])) {
-                    $kategori[$namaKategori] = [
-                        'nama' => $namaKategori,
+                // Rekap per unit kerja.
+                if (!isset($analisisUnit[$dokumen->unit_kerja])) {
+                    $analisisUnit[$dokumen->unit_kerja] = [
                         'total' => 0,
-                        'persentase' => 0,
+                        'dokumen' => 0,
+                    ];
+                }
+
+                $analisisUnit[$dokumen->unit_kerja]['total'] += $jumlah;
+
+                // Rekap kategori global.
+                if (!isset($analisisKategori[$kategori])) {
+                    $analisisKategori[$kategori] = [
+                        'nama' => $kategori,
+                        'total' => 0,
+                    ];
+                }
+
+                $analisisKategori[$kategori]['total'] += $jumlah;
+
+                // Rekap per subkegiatan.
+                if (!isset($analisisSubKegiatan[$subKey])) {
+                    $analisisSubKegiatan[$subKey] = [
+                        'unit' => $dokumen->unit_kerja,
+                        'kode' => $dokumen->sub_kegiatan_kode ?? '-',
+                        'nama' => $dokumen->sub_kegiatan_nama ?? '-',
+                        'total' => 0,
+                        'rekening' => [],
+                    ];
+                }
+
+                $analisisSubKegiatan[$subKey]['total'] += $jumlah;
+
+                $rekeningKey = $kode . '|' . $uraian;
+
+                if (!isset($analisisSubKegiatan[$subKey]['rekening'][$rekeningKey])) {
+                    $analisisSubKegiatan[$subKey]['rekening'][$rekeningKey] = [
+                        'kode' => $kode,
+                        'uraian' => $uraian,
+                        'kategori' => $kategori,
+                        'total' => 0,
+                    ];
+                }
+
+                $analisisSubKegiatan[$subKey]['rekening'][$rekeningKey]['total'] += $jumlah;
+
+                // Rekap per porsi belanja / kode rekening lengkap.
+                if (!isset($analisisPorsi[$kode])) {
+                    $analisisPorsi[$kode] = [
+                        'kode' => $kode,
+                        'uraian' => $uraian,
+                        'kategori' => $kategori,
+                        'total' => 0,
                         'sub_kegiatan' => [],
                     ];
                 }
 
-                $kategori[$namaKategori]['total'] += $jumlah;
+                $analisisPorsi[$kode]['total'] += $jumlah;
 
-                if (!isset($kategori[$namaKategori]['sub_kegiatan'][$keySub])) {
-                    $kategori[$namaKategori]['sub_kegiatan'][$keySub] = [
-                        'unit_kerja' => $namaUnit,
-                        'kode' => $kodeSub,
-                        'nama' => $namaSub,
-                        'total' => 0,
-                        'rekening' => [],
-                    ];
-                }
-
-                $kategori[$namaKategori]['sub_kegiatan'][$keySub]['total'] += $jumlah;
-
-                $keyRekening = $kode . '|' . $uraian;
-
-                if (!isset($kategori[$namaKategori]['sub_kegiatan'][$keySub]['rekening'][$keyRekening])) {
-                    $kategori[$namaKategori]['sub_kegiatan'][$keySub]['rekening'][$keyRekening] = [
-                        'kode' => $kode,
-                        'uraian' => $uraian,
+                if (!isset($analisisPorsi[$kode]['sub_kegiatan'][$subKey])) {
+                    $analisisPorsi[$kode]['sub_kegiatan'][$subKey] = [
+                        'unit' => $dokumen->unit_kerja,
+                        'kode' => $dokumen->sub_kegiatan_kode ?? '-',
+                        'nama' => $dokumen->sub_kegiatan_nama ?? '-',
                         'total' => 0,
                     ];
                 }
 
-                $kategori[$namaKategori]['sub_kegiatan'][$keySub]['rekening'][$keyRekening]['total'] += $jumlah;
-
-                /*
-                |--------------------------------------------------------------------------
-                | DATA PER SUBKEGIATAN
-                |--------------------------------------------------------------------------
-                */
-
-                if (!isset($subKegiatan[$keySub])) {
-                    $subKegiatan[$keySub] = [
-                        'unit_kerja' => $namaUnit,
-                        'kode' => $kodeSub,
-                        'nama' => $namaSub,
-                        'total' => 0,
-                        'persentase' => 0,
-                        'kategori' => [],
-                    ];
-                }
-
-                $subKegiatan[$keySub]['total'] += $jumlah;
-
-                if (!isset($subKegiatan[$keySub]['kategori'][$namaKategori])) {
-                    $subKegiatan[$keySub]['kategori'][$namaKategori] = [
-                        'nama' => $namaKategori,
-                        'total' => 0,
-                        'rekening' => [],
-                    ];
-                }
-
-                $subKegiatan[$keySub]['kategori'][$namaKategori]['total'] += $jumlah;
-
-                if (!isset($subKegiatan[$keySub]['kategori'][$namaKategori]['rekening'][$keyRekening])) {
-                    $subKegiatan[$keySub]['kategori'][$namaKategori]['rekening'][$keyRekening] = [
-                        'kode' => $kode,
-                        'uraian' => $uraian,
-                        'total' => 0,
-                    ];
-                }
-
-                $subKegiatan[$keySub]['kategori'][$namaKategori]['rekening'][$keyRekening]['total'] += $jumlah;
+                $analisisPorsi[$kode]['sub_kegiatan'][$subKey]['total'] += $jumlah;
             }
         }
 
         /*
         |--------------------------------------------------------------------------
-        | FORMAT DATA DAN PERSENTASE
+        | FORMAT DATA
         |--------------------------------------------------------------------------
         */
 
-        foreach ($kategori as &$dataKategori) {
-            $dataKategori['persentase'] = $totalAnggaran > 0 ? ($dataKategori['total'] / $totalAnggaran) * 100 : 0;
-
-            $dataKategori['sub_kegiatan'] = array_values($dataKategori['sub_kegiatan']);
-
-            foreach ($dataKategori['sub_kegiatan'] as &$sub) {
-                $sub['rekening'] = array_values($sub['rekening']);
-            }
-
-            unset($sub);
+        foreach ($analisisUnit as $unit => &$data) {
+            $data['dokumen'] = $rka->where('unit_kerja', $unit)->count();
         }
+        unset($data);
 
-        unset($dataKategori);
-
-        foreach ($subKegiatan as &$sub) {
+        foreach ($analisisSubKegiatan as &$sub) {
             $sub['persentase'] = $totalAnggaran > 0 ? ($sub['total'] / $totalAnggaran) * 100 : 0;
 
-            $sub['kategori'] = array_values($sub['kategori']);
-
-            foreach ($sub['kategori'] as &$dataKategori) {
-                $dataKategori['rekening'] = array_values($dataKategori['rekening']);
-            }
-
-            unset($dataKategori);
+            $sub['rekening'] = array_values($sub['rekening']);
         }
-
         unset($sub);
 
-        /*
-        |--------------------------------------------------------------------------
-        | URUTKAN NOMINAL TERBESAR
-        |--------------------------------------------------------------------------
-        */
+        foreach ($analisisPorsi as &$porsi) {
+            $porsi['persentase'] = $totalAnggaran > 0 ? ($porsi['total'] / $totalAnggaran) * 100 : 0;
 
-        uasort($kategori, function ($a, $b) {
-            return $b['total'] <=> $a['total'];
-        });
-
-        uasort($subKegiatan, function ($a, $b) {
-            return $b['total'] <=> $a['total'];
-        });
-
-        foreach ($kategori as &$dataKategori) {
-            usort($dataKategori['sub_kegiatan'], function ($a, $b) {
-                return $b['total'] <=> $a['total'];
-            });
+            $porsi['sub_kegiatan'] = array_values($porsi['sub_kegiatan']);
         }
+        unset($porsi);
 
-        unset($dataKategori);
+        foreach ($analisisKategori as &$kategori) {
+            $kategori['persentase'] = $totalAnggaran > 0 ? ($kategori['total'] / $totalAnggaran) * 100 : 0;
+        }
+        unset($kategori);
 
-        /*
-        |--------------------------------------------------------------------------
-        | RINGKASAN
-        |--------------------------------------------------------------------------
-        */
+        usort($analisisSubKegiatan, fn($a, $b) => $b['total'] <=> $a['total']);
+        usort($analisisPorsi, fn($a, $b) => $b['total'] <=> $a['total']);
+
+        uasort($analisisKategori, fn($a, $b) => $b['total'] <=> $a['total']);
 
         $totalDokumen = $rka->count();
 
-        return view('ModulPerencanaan.analisis-anggaran.index', compact('tahun', 'unitKerja', 'unitFilter', 'kategori', 'subKegiatan', 'totalAnggaran', 'totalDokumen'));
+        $unitKerja = $this->unitKerja();
+
+        return view('ModulPerencanaan.analisis-anggaran.index', compact('tahun', 'unitFilter', 'unitKerja', 'analisisUnit', 'analisisSubKegiatan', 'analisisPorsi', 'analisisKategori', 'totalAnggaran', 'totalDokumen', 'jumlahSubKegiatan', 'jumlahPorsi'));
     }
 }

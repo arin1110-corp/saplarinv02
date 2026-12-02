@@ -1,10 +1,15 @@
-<?php namespace App\Services\ModulPerencanaan;
+<?php
+
+namespace App\Services\ModulPerencanaan;
 
 use RuntimeException;
 use Smalot\PdfParser\Parser;
 
 class RKAParserService
 {
+    /**
+     * PARSE PDF RKA
+     */
     public function parse(string $path): array
     {
         if (!is_file($path)) {
@@ -16,7 +21,7 @@ class RKAParserService
         $text = $pdf->getText();
 
         if (trim($text) === '') {
-            throw new RuntimeException('PDF tidak memiliki teks yang bisa dibaca. PDF hasil scan belum didukung.');
+            throw new RuntimeException('PDF tidak memiliki teks yang bisa dibaca.');
         }
 
         $metadata = $this->extractMetadata($text);
@@ -92,9 +97,8 @@ class RKAParserService
     }
 
     /**
-     * EKSTRAKSI RINCIAN BELANJA
+     * EKSTRAKSI DETAIL RKA
      */
-
     private function extractDetails(string $text): array
     {
         $lines = preg_split('/\r\n|\r|\n/', $text);
@@ -103,9 +107,12 @@ class RKAParserService
         $insideDetail = false;
         $urutan = 0;
 
-        // Penampung nama dan spesifikasi komponen.
+        $rekeningAktif = null;
+        $kegiatanAktif = null;
+
         $pendingName = null;
         $pendingSpec = null;
+        $pendingCalculation = null;
 
         foreach ($lines as $line) {
             $line = trim(preg_replace('/\s+/u', ' ', $line));
@@ -123,69 +130,131 @@ class RKAParserService
                 continue;
             }
 
-            // Abaikan header tabel.
-            if (preg_match('/^SIPD-RI:/i', $line) || preg_match('/^Halaman\s+\d+/i', $line) || stripos($line, 'Kode Rekening') !== false || stripos($line, 'Koefisien') !== false || stripos($line, 'Rincian Perhitungan') !== false || preg_match('/^(?:[1-7]\s+){6}[1-7]$/', $line)) {
+            // Header dan footer halaman.
+            if (preg_match('/^SIPD-RI:/i', $line) || preg_match('/^Halaman\s+\d+/i', $line) || stripos($line, 'Kode Rekening') !== false || stripos($line, 'Rincian Perhitungan') !== false || stripos($line, 'Koefisien') !== false || preg_match('/^[1-7](?:\s+[1-7])+$/', $line)) {
                 continue;
             }
 
-            // Abaikan kelompok ASB dan sumber dana.
-            if (preg_match('/^\[\s*[#-]\s*\]/u', $line) || stripos($line, 'Sumber Dana :') === 0) {
-                continue;
-            }
+            // Penanda kegiatan.
+            if (preg_match('/^\[\s*#\s*\]\s*Kegiatan\s+(.+)$/iu', $line, $matches)) {
+                $kegiatanAktif = trim($matches[1]);
 
-            // Abaikan total akhir.
-            if (preg_match('/^Jumlah\s+(?:Rp\s*)?[\d.,]+$/i', $line)) {
                 $pendingName = null;
                 $pendingSpec = null;
+                $pendingCalculation = null;
+
                 continue;
             }
 
-            // Simpan spesifikasi sementara.
+            // Sumber dana.
+            if (stripos($line, 'Sumber Dana :') === 0) {
+                continue;
+            }
+
+            // Kelompok ASB.
+            if (preg_match('/^\[\s*-\s*\]/u', $line)) {
+                continue;
+            }
+
+            // Jumlah akhir.
+            if (preg_match('/^Jumlah\s+(?:Rp\s*)?[\d.,]+$/i', $line)) {
+                continue;
+            }
+
+            // Spesifikasi.
             if (stripos($line, 'Spesifikasi :') === 0) {
-                $pendingSpec = trim(preg_replace('/^Spesifikasi\s*:\s*/i', '', $line));
+                $spec = trim(preg_replace('/^Spesifikasi\s*:\s*/i', '', $line));
+
+                if ($pendingName !== null) {
+                    $pendingSpec = trim(($pendingSpec ?? '') . ' ' . $spec);
+                } elseif (!empty($items)) {
+                    $lastIndex = count($items) - 1;
+
+                    if ($items[$lastIndex]['jenis'] === 'komponen') {
+                        $items[$lastIndex]['spesifikasi'] = trim(($items[$lastIndex]['spesifikasi'] ?? '') . ' ' . $spec);
+                    }
+                }
 
                 continue;
             }
 
-            /*
-             * Jika baris merupakan perhitungan komponen,
-             * pasangkan dengan nama yang sudah ditampung.
-             */
-            if ($pendingName !== null && $this->isComponentCalculationLine($line)) {
-                $component = $this->parseComponentCalculationLine($line, $pendingName, $pendingSpec, $urutan + 1);
-
-                if ($component !== null) {
-                    $urutan++;
-                    $items[] = $component;
-
-                    $pendingName = null;
-                    $pendingSpec = null;
-
-                    continue;
-                }
+            // Lanjutan spesifikasi yang terpotong.
+            if ($pendingName !== null && $pendingSpec !== null && !$this->isPartialCalculationLine($line) && !$this->isPossibleComponentName($line) && !preg_match('/^Spesifikasi\s*:/i', $line)) {
+                $pendingSpec = trim($pendingSpec . ' ' . $line);
+                continue;
             }
 
-            // Baca rekening.
+            // Rekening belanja.
             $rekening = $this->parseRekeningLine($line, $urutan + 1);
 
             if ($rekening !== null) {
                 $urutan++;
+
+                $rekening['kegiatan'] = null;
+
                 $items[] = $rekening;
 
-                // Reset agar nama komponen tidak menempel ke rekening berikutnya.
+                $rekeningAktif = $rekening['kode_rekening'];
+
                 $pendingName = null;
                 $pendingSpec = null;
+                $pendingCalculation = null;
 
                 continue;
             }
 
-            /*
-             * Baris teks tanpa angka yang bukan rekening
-             * dianggap sebagai kandidat nama komponen.
-             */
+            // Komponen dengan nama dan perhitungan satu baris.
+            $component = $this->parseComponentRow($line, $urutan + 1);
+
+            if ($component !== null) {
+                $urutan++;
+
+                $component['kegiatan'] = $kegiatanAktif;
+                $component['rekening_induk'] = $rekeningAktif;
+
+                $items[] = $component;
+
+                $pendingName = null;
+                $pendingSpec = null;
+                $pendingCalculation = null;
+
+                continue;
+            }
+
+            // Baris perhitungan komponen.
+            if ($pendingName !== null) {
+                $calculationText = trim(($pendingCalculation ?? '') . ' ' . $line);
+
+                $calculation = $this->parseComponentCalculationLine($calculationText, $pendingName, $pendingSpec, $urutan + 1);
+
+                if ($calculation !== null) {
+                    $urutan++;
+
+                    $calculation['kegiatan'] = $kegiatanAktif;
+                    $calculation['rekening_induk'] = $rekeningAktif;
+
+                    $items[] = $calculation;
+
+                    $pendingName = null;
+                    $pendingSpec = null;
+                    $pendingCalculation = null;
+
+                    continue;
+                }
+
+                // Simpan baris yang kemungkinan merupakan
+                // bagian dari perhitungan yang terpotong.
+                if ($this->isPartialCalculationLine($line)) {
+                    $pendingCalculation = $calculationText;
+                    continue;
+                }
+            }
+
+            // Nama komponen.
             if ($this->isPossibleComponentName($line)) {
                 $pendingName = $line;
                 $pendingSpec = null;
+                $pendingCalculation = null;
             }
         }
 
@@ -193,20 +262,131 @@ class RKAParserService
     }
 
     /**
-     * Mengecek kemungkinan sebuah baris merupakan nama komponen.
+     * PARSE REKENING
+     */
+    private function parseRekeningLine(string $line, int $urutan): ?array
+    {
+        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
+
+        $pattern = '/^((?:\d+\.)+\d+|\d{1,2})\s+(.+?)\s+(' . $number . ')$/u';
+
+        if (!preg_match($pattern, trim($line), $matches)) {
+            return null;
+        }
+
+        $kode = trim($matches[1]);
+        $uraian = trim($matches[2]);
+        $jumlah = $this->toNumber($matches[3]);
+
+        if ($kode === '' || $uraian === '') {
+            return null;
+        }
+
+        return [
+            'kode_rekening' => $kode,
+            'uraian' => $uraian,
+            'jenis' => 'rekening',
+            'koefisien' => 0,
+            'satuan' => null,
+            'volume' => 0,
+            'harga' => 0,
+            'ppn' => 0,
+            'jumlah' => $jumlah,
+            'spesifikasi' => null,
+            'kegiatan' => null,
+            'rekening_induk' => null,
+            'urutan' => $urutan,
+        ];
+    }
+
+    /**
+     * PARSE KOMPONEN SATU BARIS
+     */
+    private function parseComponentRow(string $line, int $urutan): ?array
+    {
+        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
+
+        $pattern = '/^(.+?)\s+(' . $number . ')\s+(.+?)\s+(' . $number . ')(\d{1,2})%\s+(' . $number . ')$/u';
+
+        if (!preg_match($pattern, trim($line), $matches)) {
+            return null;
+        }
+
+        return $this->buildComponent(trim($matches[1]), $matches[2], $matches[3], $matches[4], $matches[5], $matches[6], null, $urutan);
+    }
+
+    /**
+     * PARSE KOMPONEN DUA BARIS
+     *
+     * Perbaikan utama:
+     * $pattern sudah memiliki delimiter /.../u.
+     * Jangan membungkusnya lagi dengan preg_match('/' . $pattern . '/u').
+     */
+    private function parseComponentCalculationLine(string $line, string $uraian, ?string $spesifikasi, int $urutan): ?array
+    {
+        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
+
+        $pattern = '/^(' . $number . ')\s+(.+?)\s+(' . $number . ')(\d{1,2})%\s+(' . $number . ')$/u';
+
+        // FIX: gunakan $pattern secara langsung.
+        if (!preg_match($pattern, trim($line), $matches)) {
+            return null;
+        }
+
+        return $this->buildComponent($uraian, $matches[1], $matches[2], $matches[3], $matches[4], $matches[5], $spesifikasi, $urutan);
+    }
+
+    /**
+     * MEMBANGUN DATA KOMPONEN
+     */
+    private function buildComponent(string $uraian, string $koefisien, string $satuan, string $harga, string $ppn, string $jumlah, ?string $spesifikasi, int $urutan): ?array
+    {
+        $koefisienValue = $this->toNumber($koefisien);
+        $hargaValue = $this->toNumber($harga);
+        $ppnValue = $this->toNumber($ppn);
+        $jumlahValue = $this->toNumber($jumlah);
+
+        $satuanValue = $this->normalizeSatuan($satuan);
+
+        if (trim($uraian) === '' || $koefisienValue <= 0 || $satuanValue === '' || $hargaValue <= 0 || $jumlahValue <= 0) {
+            return null;
+        }
+
+        return [
+            'kode_rekening' => null,
+            'uraian' => trim($uraian),
+            'jenis' => 'komponen',
+            'koefisien' => $koefisienValue,
+            'satuan' => $satuanValue,
+            'volume' => $koefisienValue,
+            'harga' => $hargaValue,
+            'ppn' => $ppnValue,
+            'jumlah' => $jumlahValue,
+            'spesifikasi' => $spesifikasi,
+            'kegiatan' => null,
+            'rekening_induk' => null,
+            'urutan' => $urutan,
+        ];
+    }
+
+    /**
+     * DETEKSI BARIS PERHITUNGAN YANG TERPOTONG
+     */
+    private function isPartialCalculationLine(string $line): bool
+    {
+        return (bool) preg_match('/^\d[\d.,]*\s+/', trim($line));
+    }
+
+    /**
+     * DETEKSI NAMA KOMPONEN
      */
     private function isPossibleComponentName(string $line): bool
     {
-        if ($line === '') {
+        if ($line === '' || preg_match('/\d/', $line)) {
             return false;
         }
 
-        // Nama komponen tidak boleh berupa baris yang mengandung angka.
-        if (preg_match('/\d/', $line)) {
-            return false;
-        }
-
-        $excluded = ['BELANJA DAERAH', 'Rincian Perhitungan', 'Kode Rekening', 'Uraian', 'Jumlah', 'Sumber Pendanaan', 'Provinsi Bali', 'Kepala Dinas', 'Pembahasan', 'Tanggal', 'Catatan', 'Dst'];
+        $excluded = ['BELANJA DAERAH', 'Rincian Perhitungan', 'Kode Rekening', 'Uraian', 'Jumlah', 'Sumber Pendanaan', 'Provinsi Bali', 'Kepala Dinas', 'Pembahasan', 'Tanggal', 'Catatan', 'Dst', 'Tim Anggaran', 'Spesifikasi', 'SIPD-RI', 'Halaman'];
 
         foreach ($excluded as $word) {
             if (stripos($line, $word) === 0) {
@@ -218,88 +398,34 @@ class RKAParserService
     }
 
     /**
-     * Mengecek apakah baris berisi volume, satuan, harga, PPN, jumlah.
-     */
-
-    private function isComponentCalculationLine(string $line): bool
-    {
-        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
-        $percent = '\d+(?:[.,]\d+)?%';
-
-        return (bool) preg_match('/^' . $number . '\s+.+\s+' . $number . '\s+' . $percent . '\s+' . $number . '$/u', trim($line));
-    }
-
-    /**
-     * PARSE KOMPONEN BELANJA
+     * NORMALISASI SATUAN
      *
-     * Format:
-     * Fotocopy 21315 Lembar Lembar 400,00 0% 8.526.000,00
-     * Snack 200 Orang / Kali Orang / Kali 15.000,00 0% 3.000.000,00
-     * Makan 200 Kotak Kotak 30.000,00 0% 6.000.000,00
-     */
-    private function parseComponentLine(string $line, int $urutan): ?array
-    {
-        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
-        $percent = '\d+(?:[.,]\d+)?%';
-
-        $pattern = '/^(.+?)\s+(' . $number . ')\s+(.+?)\s+(' . $number . ')\s+(' . $percent . ')\s+(' . $number . ')$/u';
-
-        if (!preg_match($pattern, trim($line), $m)) {
-            return null;
-        }
-
-        $uraian = trim($m[1]);
-        $koefisien = $this->toNumber($m[2]);
-        $satuanRaw = trim($m[3]);
-        $harga = $this->toNumber($m[4]);
-        $ppn = $this->toNumber(str_replace('%', '', $m[5]));
-        $jumlah = $this->toNumber($m[6]);
-
-        $satuan = $this->normalizeSatuan($satuanRaw);
-
-        if ($uraian === '' || $satuan === '' || $koefisien <= 0 || $harga <= 0 || $jumlah <= 0) {
-            return null;
-        }
-
-        return [
-            'kode_rekening' => null,
-            'uraian' => $uraian,
-            'jenis' => 'komponen',
-            'koefisien' => $koefisien,
-            'satuan' => $satuan,
-            'volume' => $koefisien,
-            'harga' => $harga,
-            'ppn' => $ppn,
-            'jumlah' => $jumlah,
-            'spesifikasi' => null,
-            'urutan' => $urutan,
-        ];
-    }
-
-    /**
-     * Normalisasi satuan yang tercetak dua kali.
-     *
-     * Lembar Lembar       => Lembar
-     * Orang / Kali Orang / Kali => Orang / Kali
+     * LembarLembar => Lembar
+     * Lembar Lembar => Lembar
+     * Orang / Jam Orang / Jam => Orang / Jam
      */
     private function normalizeSatuan(string $satuan): string
     {
         $satuan = trim(preg_replace('/\s+/u', ' ', $satuan));
 
-        $length = strlen($satuan);
+        if ($satuan === '') {
+            return '';
+        }
 
-        if ($length > 0 && $length % 2 === 0) {
-            $half = (int) ($length / 2);
+        // Menangani satuan yang menempel tanpa spasi,
+        // misalnya LembarLembar.
+        $length = mb_strlen($satuan);
 
-            $first = trim(substr($satuan, 0, $half));
-            $second = trim(substr($satuan, $half));
+        for ($i = 1; $i <= (int) floor($length / 2); $i++) {
+            $first = mb_substr($satuan, 0, $i);
+            $second = mb_substr($satuan, $i);
 
-            if ($first !== '' && strcasecmp($first, $second) === 0) {
-                return $first;
+            if (mb_strtolower($first) === mb_strtolower($second)) {
+                return trim($first);
             }
         }
 
-        // Cadangan untuk teks satuan yang dipisahkan spasi.
+        // Menangani satuan berulang dengan spasi.
         $parts = preg_split('/\s+/u', $satuan);
         $count = count($parts);
 
@@ -318,61 +444,7 @@ class RKAParserService
     }
 
     /**
-     * PARSE REKENING / KELOMPOK BELANJA
-     *
-     * Kode rekening harus:
-     * - Satu digit untuk rekening induk (contoh: 5)
-     * - Memiliki titik untuk rekening bertingkat (contoh: 5.1.02)
-     *
-     * Angka volume seperti 21315 dan 200 tidak boleh dianggap
-     * sebagai kode rekening.
-     */
-    private function parseRekeningLine(string $line, int $urutan): ?array
-    {
-        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
-
-        $pattern = '/^((?:\d+\.)+\d+|\d{1,2})\s+(.+?)\s+(' . $number . ')$/u';
-
-        if (!preg_match($pattern, trim($line), $m)) {
-            return null;
-        }
-
-        $kode = trim($m[1]);
-        $uraian = trim($m[2]);
-        $jumlah = $this->toNumber($m[3]);
-
-        if ($kode === '' || $uraian === '') {
-            return null;
-        }
-
-        return $this->baseItem($kode, $uraian, 'rekening', $jumlah, $urutan);
-    }
-
-    /**
-     * FORMAT DATA REKENING
-     */
-    private function baseItem(?string $kode, string $uraian, string $jenis, float $jumlah, int $urutan): array
-    {
-        return [
-            'kode_rekening' => $kode,
-            'uraian' => $uraian,
-            'jenis' => $jenis,
-            'koefisien' => 0,
-            'satuan' => null,
-            'volume' => 0,
-            'harga' => 0,
-            'ppn' => 0,
-            'jumlah' => $jumlah,
-            'spesifikasi' => null,
-            'urutan' => $urutan,
-        ];
-    }
-
-    /**
      * TOTAL ANGGARAN PDF
-     *
-     * Ambil Jumlah akhir pada dokumen.
-     * Tidak menjumlahkan seluruh rekening dan komponen.
      */
     private function extractTotal(string $text): float
     {
@@ -405,48 +477,5 @@ class RKAParserService
         }
 
         return is_numeric($value) ? (float) $value : 0;
-    }
-
-    private function parseComponentCalculationLine(string $line, string $uraian, ?string $spesifikasi, int $urutan): ?array
-    {
-        $number = '(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?';
-        $percent = '\d+(?:[.,]\d+)?%';
-
-        /*
-         * Contoh:
-         * 21315 Lembar Lembar 400,00 0% 8.526.000,00
-         * 200 Orang / Kali Orang / Kali 15.000,00 0% 3.000.000,00
-         * 200 Kotak Kotak 30.000,00 0% 6.000.000,00
-         */
-
-        $pattern = '/^(' . $number . ')\s+(.+?)\s+(' . $number . ')\s+(' . $percent . ')\s+(' . $number . ')$/u';
-
-        if (!preg_match($pattern, trim($line), $m)) {
-            return null;
-        }
-
-        $koefisien = $this->toNumber($m[1]);
-        $satuan = $this->normalizeSatuan(trim($m[2]));
-        $harga = $this->toNumber($m[3]);
-        $ppn = $this->toNumber(str_replace('%', '', $m[4]));
-        $jumlah = $this->toNumber($m[5]);
-
-        if ($uraian === '' || $koefisien <= 0 || $satuan === '' || $harga <= 0 || $jumlah <= 0) {
-            return null;
-        }
-
-        return [
-            'kode_rekening' => null,
-            'uraian' => trim($uraian),
-            'jenis' => 'komponen',
-            'koefisien' => $koefisien,
-            'satuan' => $satuan,
-            'volume' => $koefisien,
-            'harga' => $harga,
-            'ppn' => $ppn,
-            'jumlah' => $jumlah,
-            'spesifikasi' => $spesifikasi,
-            'urutan' => $urutan,
-        ];
     }
 }
